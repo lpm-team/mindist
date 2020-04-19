@@ -9,7 +9,7 @@ This repository contains two scripts:
 For usage see, `./mindist --help` and `./minsurf --help`.
 
 ## Dependencies
-You will need python3 and some python modules listes in requirements.txt.
+You will need python3 and some python modules listed in requirements.txt.
 Assuming you have pip, just execute the following command:
 ```
 pip3 install --upgrade -r requirements.txt
