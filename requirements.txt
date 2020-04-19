@@ -1,0 +1,5 @@
+numpy
+matplotlib
+bashplotlib
+texttable
+trimesh
