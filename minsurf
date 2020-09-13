@@ -163,6 +163,13 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
     mesh1.vertices[...] *= args.plot_scaling
     mesh_pts[...] *= args.plot_scaling
     
+    # determine mesh0 base color (color applied to faces or vertices that are too far)
+    if (args.mesh_color is None):
+        mesh_color(0,0,128,)
+    else:
+        mesh_color = tuple(255*_ for _ in mcolors.to_rgb(args.mesh_color))
+    mesh_color += (args.mesh_alpha*255,) # alpha channel
+    
     # determine mesh1 base color (color applied to faces or vertices that are too far)
     if (args.base_color is None):
         base_color = (128,128,128,)
@@ -180,16 +187,17 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
     face_dist = vertex_dist[display_mesh.faces].max(axis=1)
     dist = vertex_dist if args.use_vertex_colors else face_dist
 
-    # here there are two modes: linear color interpolation from distance or a subdivision based mode.
+    # here there are two modes: linear color interpolation from distance or a 
+    # subdivision based mode.
     if (args.subdivisions is None):
-        #assert (args.base_color is None), 'Argument base colors is not used when subdivisions is not set.'
         values = (dist-dist.min())/(dist.max()-dist.min())
         mdval  = (args.max_distance - dist.min())/(dist.max()-dist.min()) 
         values /= mdval
         values = np.minimum(values, 1.0)
         if (args.custom_colors is not None):
             assert len(args.custom_colors) == 2
-            colors = tuple(map(lambda c: tuple(int(ci*255) for ci in mcolors.to_rgba(c)), args.custom_colors))
+            colors = tuple(map(lambda c: tuple(int(ci*255) 
+                for ci in mcolors.to_rgba(c)), args.custom_colors))
         else:
             colors = ([255,0,0,255],[0,255,0,255])
         colors = linear_color_map(values, color(*colors))
@@ -207,7 +215,8 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
         else:
             colors = list(mcolors.CSS4_COLORS)
             random.shuffle(colors)
-        subdivision_colors = tuple(map(lambda c: tuple(int(ci*255) for ci in mcolors.to_rgba(c)), colors))
+        subdivision_colors = tuple(map(lambda c: tuple(int(ci*255) 
+            for ci in mcolors.to_rgba(c)), colors))
 
         d = (dist-dist.min())/(args.max_distance-dist.min())
         reldist = np.linspace(0.0, 1.0, subdivisions+1)
@@ -226,13 +235,15 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
                 A = trimesh.Trimesh(vertices=display_mesh.vertices, faces=faces).area
             else:
                 A = 0.0
-            vprint('Area bellow {:6.{p}f}% of maxdist:  A(d<={} nm) = {} nm^2'.format(100*reldist[i+1], flt(d[i+1],args), flt(A,args), p=prec))
+            msg='Area bellow {:6.{p}f}% of maxdist:  A(d<={} nm) = {} nm^2'
+            vprint(msg.format(100*reldist[i+1], flt(d[i+1],args), flt(A,args), p=prec))
 
-    (vertex_colors, face_colors) = (colors, None) if args.use_vertex_colors else (None, colors)
+    (vertex_colors, face_colors) = (colors, None) if args.use_vertex_colors \
+                                                  else (None, colors)
     display_mesh.visual.vertex_colors = vertex_colors
     display_mesh.visual.face_colors   = face_colors
     
-    mesh0.visual = create_visual(mesh=mesh0, face_colors=color(0,0,128,50))
+    mesh0.visual = create_visual(mesh=mesh0, face_colors=mesh_color)
 
     if args.display_mode in ('minimal', 'default'):
         trimesh_meshes = [display_mesh]
@@ -283,6 +294,10 @@ if __name__ == '__main__':
             dest='verbose', help='Disable verbosity.')
     main_params.add_argument('-plt', '--plot', action='store_true',
             dest='do_plot', help='Plot meshes and closest points.')
+    main_params.add_argument('-mc', '--mesh-color', type=str, default=None,
+            dest='mesh_color', help='Other mesh color, defaults to gray. Use matplotlib colornames such as \'chartreuse\' or \'Melon\'.')
+    main_params.add_argument('-ma', '--mesh-alpha', type=float, default=1.0,
+            dest='mesh_alpha', help='Other mesh alpha between 0.0 and 1.0, defaults to 100%%. ')
     main_params.add_argument('-bc', '--base-color', type=str, default=None,
             dest='base_color', help='Base mesh color, defaults to gray. Use matplotlib colornames such as \'chartreuse\' or \'Melon\'.')
     main_params.add_argument('-ba', '--base-alpha', type=float, default=1.0,
