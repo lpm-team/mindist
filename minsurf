@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import trimesh, argparse, os, sys, random
+import trimesh, argparse, os, sys, random, locale
 from trimesh.proximity import closest_point as distance
 from trimesh.visual import create_visual, linear_color_map
 from matplotlib import pyplot as plt
@@ -11,11 +11,16 @@ import numpy as np
 np.set_printoptions(edgeitems=30, linewidth=100000, 
     formatter=dict(float=lambda x: "%.3g" % x))
 
+locale.setlocale(locale.LC_ALL, 'en_GB.utf8')
+
 def color(*args, **kwargs):
     color = np.array([*args], dtype=np.uint8)
     if 'n' in kwargs:
         color = np.tile(color, (kwargs['n'], 1))
     return color
+
+def flt(value, args):
+    return locale.format('%.{p}f'.format(p=args.prec), value, True)
 
 def minsurf(args):
     prec = args.prec
@@ -24,23 +29,33 @@ def minsurf(args):
         if args.verbose:
             print(*_args, **_kwargs)
 
-    vprint("Loading mesh '{}'.  ".format(args.mesh0))
+    vprint("Loading mesh0 '{}'...".format(args.mesh0))
     mesh0 = trimesh.load(args.mesh0)
 
-    vprint("Loading mesh '{}'.  ".format(args.mesh1))
+    vprint("Loading mesh1 '{}'.  ".format(args.mesh1))
     mesh1 = trimesh.load(args.mesh1)
+    
+    # apply custom user space scaling
+    mesh0.vertices *= args.space_scaling
+    mesh1.vertices *= args.space_scaling
+    
+    vprint("Surface statistics:")
+    vprint("  mesh0: {} nm^2".format(flt(mesh0.area,args)))
+    vprint("  mesh1: {} nm^2".format(flt(mesh1.area,args)))
+    vprint()
 
     vprint("Computing distances...")
     (pts, dist, tid) = distance(mesh0, mesh1.vertices)
-
-    plot_hist(dist, pch='|', bincount=20, xlab=True)
+    
+    if args.verbose:
+        plot_hist(dist, pch='|', bincount=20, xlab=True)
 
     vprint('''
 Global statistics:
-  min:    {:.{p}f}nm
-  max:    {:.{p}f}nm
-  mean:   {:.{p}f}nm
-'''.format(dist.min(), dist.max(), dist.mean(), p=prec))
+  min:    {} nm
+  max:    {} nm
+  mean:   {} nm
+'''.format(flt(dist.min(),args), flt(dist.max(),args), flt(dist.mean(),args)))
     
     if (args.max_distance is None):
         if args.compute_distribution:
@@ -50,14 +65,15 @@ Global statistics:
             vprint(msg)
             sys.exit(0)
     
-    vprint("Extracting vertices closest than {}nm...".format(args.max_distance))
+    vprint("Extracting vertices closest than {} nm...".format(args.max_distance))
     node_ids = np.where(dist<=args.max_distance)[0]
     if (node_ids.size == 0):
         msg='No vertex meeting this criteria has been found, aborting.'
         vprint(msg)
         sys.exit(0)
     
-    kwds = dict(args=args, mesh0=mesh0, mesh1=mesh1, pts=pts, dist=dist, tid=tid, node_ids=node_ids, vprint=vprint)
+    kwds = dict(args=args, mesh0=mesh0, mesh1=mesh1, pts=pts, 
+        dist=dist, tid=tid, node_ids=node_ids, vprint=vprint)
     if args.compute_distribution:
         compute_distribution(**kwds)
     else:
@@ -70,8 +86,9 @@ def extract_faces(faces, node_ids, all_faces):
         is_close = lambda face: all((nid in node_ids) for nid in face)
     return tuple(filter(is_close, faces))
 
+
 def compute_distribution(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
-    vprint('Computing distribution of surface bellow {:.{p}f}nm^2...'.format(args.max_distance, p=args.prec))
+    vprint('Computing distribution of surface bellow {:.{p}f} nm^2...'.format(args.max_distance, p=args.prec))
     distance = dist[node_ids]
     mind, maxd = np.floor(distance.min()), np.ceil(distance.max())
     S = mesh1.area
@@ -86,15 +103,15 @@ def compute_distribution(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
         else:
             A[i] = 0.0
     P = 100*(A/S)
-    print('Surface distribution:') 
-    print('  {}'.format(D))
-    print('  {}'.format(P))
+    vprint('Surface distribution:') 
+    vprint('  {}'.format(D))
+    vprint('  {}'.format(P))
 
     if args.do_plot:
         plt.plot(D,P)
         plt.scatter(D,P)
         plt.xlabel('distance (nm)')
-        plt.ylabel('percentage of total area ({:.{p}f}nm^2)'.format(S, p=args.prec))
+        plt.ylabel('percentage of total area ({:.{p}f} nm^2)'.format(S, p=args.prec))
         plt.xlim(mind,maxd)
         plt.ylim(0,P.max())
         plt.show()
@@ -112,86 +129,130 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
     faces = np.asarray(tuple(filter(is_close, mesh1.faces)))
 
     vprint("Extracting vertices...")
-    node_ids = tuple(sorted(np.unique(faces.ravel())))
-    node_pos = mesh1.vertices[np.asarray(node_ids)]
-    (pts, dist, tid) = distance(mesh0, node_pos)
+    mesh_node_ids = tuple(sorted(np.unique(faces.ravel())))
+    mesh_node_pos = mesh1.vertices[np.asarray(mesh_node_ids)]
+    (mesh_pts, mesh_dist, mesh_tid) = distance(mesh0, mesh_node_pos)
 
     vprint("Reindexing vertices...")
-    reindex = lambda face: tuple(node_ids.index(i) for i in face)
-    faces = tuple(map(reindex, faces))
-    mesh = trimesh.Trimesh(vertices=node_pos, faces=faces)
-    
+    reindex = lambda face: tuple(mesh_node_ids.index(i) for i in face)
+    mesh_faces = tuple(map(reindex, faces))
+    mesh = trimesh.Trimesh(vertices=mesh_node_pos, faces=mesh_faces)
+
     # print statistics about extracted data
-    print('')
-    print('Successfully extracted {} faces defined by {} nodes:'.format(len(faces), len(node_pos)))
-    print('  min  dist: {:.{p}f}nm'.format(dist.min(), p=prec))
-    print('  max  dist: {:.{p}f}nm'.format(dist.max(), p=prec))
-    print('  mean dist: {:.{p}f}nm'.format(dist.mean(), p=prec))
-    print('')    
+    vprint('')
+    vprint('Successfully extracted {} faces defined by {} nodes:'.format(len(mesh.faces), len(mesh.vertices)))
+    vprint('  min  dist: {} nm'.format(flt(mesh_dist.min(),args)))
+    vprint('  max  dist: {} nm'.format(flt(mesh_dist.max(),args)))
+    vprint('  mean dist: {} nm'.format(flt(mesh_dist.mean(),args)))
+    vprint('')    
     msg1="Mesh '{}' surface".format(args.mesh1.split('/')[-1])
     msg2="area <= max_dist"
     msg3="percentage"
     msg2="{}{}".format(' '*(len(msg1)-len(msg2)), msg2)
     msg3="{}{}".format(' '*(len(msg1)-len(msg3)), msg3)
-    print('{}: {:.{p}f}nm^2'.format(msg1, mesh1.area, p=prec))
-    print('{}: {:.{p}f}nm^2'.format(msg2, mesh.area,  p=prec))
-    print('{}: {:.{p}f}%'.format(msg3, (100.0*mesh.area)/mesh1.area,  p=prec))
+    vprint('{}: {} nm^2'.format(msg1, flt(mesh1.area,args)))
+    vprint('{}: {} nm^2'.format(msg2, flt(mesh.area,args)))
+    vprint('{}: {:.{p}f}%'.format(msg3, (100.0*mesh.area)/mesh1.area,  p=prec))
 
-    # plot in 3D view when asked by user
-    if args.do_plot:
-        if (args.subdivisions is not None):
-            subdivisions = args.subdivisions
-            assert(subdivisions>=1)
+    # we stop here if 3D plot was not asked explicitely by user
+    if not args.do_plot:
+        return 
 
-            d = dist/dist.max()
-            
-            if (args.custom_colors is not None):
-                assert len(args.custom_colors) >= subdivisions
-                colors = args.custom_colors
-            elif subdivisions<=6:
-                colors = mcolors.BASE_COLORS
-            elif subdivisions<=10:
-                colors = mcolors.TABLEAU_COLORS
-            else:
-                colors = list(mcolors.CSS4_COLORS)
-                random.shuffle(colors)
-            colors = tuple(map(lambda c: tuple(int(ci*255) for ci in mcolors.to_rgba(c)), colors))
+    mesh.vertices[...]  *= args.plot_scaling
+    mesh0.vertices[...] *= args.plot_scaling
+    mesh1.vertices[...] *= args.plot_scaling
+    mesh_pts[...] *= args.plot_scaling
+    
+    # determine mesh1 base color (color applied to faces or vertices that are too far)
+    if (args.base_color is None):
+        base_color = (128,128,128,)
+    else:
+        base_color = tuple(255*_ for _ in mcolors.to_rgb(args.base_color))
+    base_color += (args.base_alpha*255,) # alpha channel
+    
+    # use full dist if displaying the whole mesh, else use reduced dist
+    if (args.display_mode == 'minimal'):
+        display_mesh = mesh
+        vertex_dist  = mesh_dist
+    else:
+        display_mesh = mesh1
+        vertex_dist  = dist
+    face_dist = vertex_dist[display_mesh.faces].max(axis=1)
+    dist = vertex_dist if args.use_vertex_colors else face_dist
 
-            reldist = np.linspace(0.0, 1.0, subdivisions+1)
-            distances = reldist*dist.max()
-            vertex_colors = np.empty(shape=(d.size, 4), dtype=np.uint8)
-            vertex_colors[...] = trimesh.visual.random_color()[None,:]
-            print()
-            for i in range(subdivisions):
-                mask = np.logical_and(d>=reldist[i], d<=reldist[i+1])
-                vertex_colors[mask] = colors[i]
-                
-                # compute area
-                node_ids = frozenset(np.where(d<=reldist[i+1])[0])
-                faces = extract_faces(mesh.faces, node_ids, args.all_faces)
-                if faces:
-                    A = trimesh.Trimesh(vertices=mesh.vertices, faces=faces).area
-                else:
-                    A = 0.0
-                print('Area bellow {:6.{p}f}% of maxdist:  A(d<={:5.{p}f}nm) = {:5.{p}f}nm^2'.format(100*reldist[i+1], distances[i+1], A, p=prec))
-
+    # here there are two modes: linear color interpolation from distance or a subdivision based mode.
+    if (args.subdivisions is None):
+        #assert (args.base_color is None), 'Argument base colors is not used when subdivisions is not set.'
+        values = (dist-dist.min())/(dist.max()-dist.min())
+        mdval  = (args.max_distance - dist.min())/(dist.max()-dist.min()) 
+        values /= mdval
+        values = np.minimum(values, 1.0)
+        if (args.custom_colors is not None):
+            assert len(args.custom_colors) == 2
+            colors = tuple(map(lambda c: tuple(int(ci*255) for ci in mcolors.to_rgba(c)), args.custom_colors))
         else:
-            d = (dist-dist.min())/(dist.max()-dist.min())
-            vertex_colors = linear_color_map(d, color([255,0,0,128],[0,255,0,128]))
-             
-        mesh.visual  = create_visual(vertex_colors=vertex_colors)
-        mesh0.visual = create_visual(mesh=mesh0, face_colors=color(0,0,128,50))
-        mesh1.visual = create_visual(mesh=mesh1, face_colors=color(128,128,128,50))
+            colors = ([255,0,0,255],[0,255,0,255])
+        colors = linear_color_map(values, color(*colors))
+    else:
+        subdivisions = args.subdivisions
+        assert(subdivisions>=1)
 
-        colors = np.asarray([trimesh.visual.random_color() for _ in range(pts.size)])
-        cloud  = trimesh.points.PointCloud(pts, colors)
+        if (args.custom_colors is not None):
+            assert len(args.custom_colors) >= subdivisions
+            colors = args.custom_colors
+        elif subdivisions<=6:
+            colors = mcolors.BASE_COLORS
+        elif subdivisions<=10:
+            colors = mcolors.TABLEAU_COLORS
+        else:
+            colors = list(mcolors.CSS4_COLORS)
+            random.shuffle(colors)
+        subdivision_colors = tuple(map(lambda c: tuple(int(ci*255) for ci in mcolors.to_rgba(c)), colors))
 
-        display = [mesh]
-        if not args.hide:
-            display += [cloud, mesh0, mesh1]
+        d = (dist-dist.min())/(args.max_distance-dist.min())
+        reldist = np.linspace(0.0, 1.0, subdivisions+1)
 
+        colors = np.empty(shape=(d.size, 4), dtype=np.uint8)
+        colors[...] = np.asarray(base_color)[None,:]
+        vprint()
+        for i in range(subdivisions):
+            mask = np.logical_and(d>=reldist[i], d<=reldist[i+1])
+            colors[mask] = subdivision_colors[i]
+            
+            # compute area
+            node_ids = frozenset(np.where(d<=reldist[i+1])[0])
+            faces = extract_faces(display_mesh.faces, node_ids, args.all_faces)
+            if faces:
+                A = trimesh.Trimesh(vertices=display_mesh.vertices, faces=faces).area
+            else:
+                A = 0.0
+            vprint('Area bellow {:6.{p}f}% of maxdist:  A(d<={} nm) = {} nm^2'.format(100*reldist[i+1], flt(d[i+1],args), flt(A,args), p=prec))
+
+    (vertex_colors, face_colors) = (colors, None) if args.use_vertex_colors else (None, colors)
+    display_mesh.visual.vertex_colors = vertex_colors
+    display_mesh.visual.face_colors   = face_colors
+    
+    mesh0.visual = create_visual(mesh=mesh0, face_colors=color(0,0,128,50))
+
+    if args.display_mode in ('minimal', 'default'):
+        trimesh_meshes = [display_mesh]
+        if args.use_vertex_colors:
+            scene = trimesh.Scene(trimesh_meshes)
+            scene.show()
+        else:
+            from vtkplotter import show, trimesh2vtk, addons
+            vtk_meshes = [trimesh2vtk(m) for m in trimesh_meshes]
+            show(vtk_meshes, bg='white', axes=0)
+    elif args.display_mode == 'all':
+        colors = np.asarray([trimesh.visual.random_color() for _ in range(mesh_pts.size)])
+        cloud  = trimesh.points.PointCloud(mesh_pts, colors)
+        display = [cloud, mesh0, display_mesh]
         scene = trimesh.Scene(display)
         scene.show()
+    else:
+        msg='Unknown display mode \'{}\', please use minimal, default or all.'
+        raise RuntimeError(msg.format(args.display_mode))
+
 
 if __name__ == '__main__':
     description='Compute minimal distance between two STL meshes.'
@@ -206,33 +267,48 @@ if __name__ == '__main__':
     
     main_params.add_argument('-d', '--max-distance', type=float, default=None,
             dest='max_distance', help='Maximum distance of nodes that determine a close triangle.')
-    main_params.add_argument('-s', '--subdivisions', type=int, default=None,
-            dest='subdivisions', help='Render only s colors for the distance map. When set to None, display a color gradient.')
-    main_params.add_argument('-cc', '--custom-colors', type=str, default=None,
-            dest='custom_colors', help='Semicolon-separated list of custom colors names from matplotlib.')
-    main_params.add_argument('--hide', action='store_true',
-            dest='hide', help='If set, hide the first mesh.')
-    main_params.add_argument('-prec', '--precision', help='Specify number of digits to be printed out.',
-            dest='prec', type=int, default=2)
     main_params.add_argument('-af', '--all-faces', action='store_true',
             dest='all_faces', help='Include faces that contain at least one close node instead of faces that contain only close nodes.')
     main_params.add_argument('-cd', '--compute-distribution', action='store_true',
             dest='compute_distribution', help='Compute distribution of area with respect to distance.')
     main_params.add_argument('-n', '--npoints', type=int, default=16,
             dest='npts', help='Number of points to compute distribution.')
-    main_params.add_argument('-plt', '--plot', action='store_true',
-            dest='do_plot', help='Plot meshes and closest points.')
+    main_params.add_argument('-ss', '--space-scaling', help='Specify mesh unit (voxel size) in nm.',
+            dest='space_scaling', type=float, default=1.0)
+    main_params.add_argument('-ps', '--plot-scaling', help='Specify scaling for plots.',
+            dest='plot_scaling', type=float, default=1.0e-2)
+    main_params.add_argument('-prec', '--precision', help='Specify number of digits to be printed out.',
+            dest='prec', type=int, default=2)
     main_params.add_argument('-nv', '--no-verbose', action='store_false',
             dest='verbose', help='Disable verbosity.')
+    main_params.add_argument('-plt', '--plot', action='store_true',
+            dest='do_plot', help='Plot meshes and closest points.')
+    main_params.add_argument('-bc', '--base-color', type=str, default=None,
+            dest='base_color', help='Base mesh color, defaults to gray. Use matplotlib colornames such as \'chartreuse\' or \'Melon\'.')
+    main_params.add_argument('-ba', '--base-alpha', type=float, default=1.0,
+            dest='base_alpha', help='Base mesh alpha between 0.0 and 1.0, defaults to 100%%. ')
+    main_params.add_argument('-s', '--subdivisions', type=int, default=None,
+            dest='subdivisions', help='Render only s colors for the distance map. When set to None, display a color gradient and ignore --custom-colors.')
+    main_params.add_argument('-cc', '--custom-colors', type=str, default=None,
+            dest='custom_colors', help='Comma-separated list of custom distance dependent colors (see --subdivisions). Use color names from matplotlib (see --base-color).')
+    main_params.add_argument('-vc', '--vertex-colors',  action='store_true',
+            dest='use_vertex_colors', help='If set, use distance data to color vertices instead of whole faces. Face colors will be linearly interpolated from face nodes colors.')
+    main_params.add_argument('-dm', '--display-mode', type=str, default='default',
+            dest='display_mode', help=('Choose what has to be displayed between minimal (displays only surface bellow max distance), '
+            'default (displays whole mesh including far faces) and all (displays both meshes and points).'))
     
     args = parser.parse_args()
 
     if (args.custom_colors is not None):
-        args.custom_colors = args.custom_colors.split(';')
+        if  (';' in args.custom_colors) or (' ' in args.custom_colors):
+            msg='Multiple colors should be given as a comma separated list of colors, got {}.'
+            parser.error(msg.format(args.custom_colors))
+        args.custom_colors = args.custom_colors.split(',')
 
     for stl in (args.mesh0, args.mesh1):
         if (len(stl)<4) or (stl[-4:]!='.stl'):
             raise ValueError('Input file \'{}\' does not match input file format \'*.stl\'.'.format(stl))
         if not os.path.isfile(stl):
             raise ValueError('Input file \'{}\' does not exist.'.format(stl))
+
     minsurf(args)
