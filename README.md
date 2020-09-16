@@ -4,7 +4,7 @@ Compute the minimal distance between two meshes.
 ## Usage
 This repository contains two scripts:
  * mindist: allows you to compute the distance between two meshes.
- * minsurf: allows you to extract a surface bellow some distance threshold.
+ * minsurf: allows you to extract a surface below some distance threshold.
  
 For usage see, `./mindist --help` and `./minsurf --help`.
 
