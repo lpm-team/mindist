@@ -15,4 +15,4 @@ Assuming you have pip, just execute the following command:
 pip3 install --upgrade -r requirements.txt
 ```
 
-You may have to modify the file `%appdata%\..\Local\Programs\Python\Python39\lib\sitepackages\vtkplotter\actors.py` at line 2233 to `cellData.InsertNextValue(int(inds[i]))` to fix some visualization bug. 
+You may have to modify the file `~\AppData\Local\Programs\Python\Python39\lib\sitepackages\vtkplotter\actors.py` at line 2233 to `cellData.InsertNextValue(int(inds[i]))` to fix some visualization bug. 
