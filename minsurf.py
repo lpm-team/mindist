@@ -165,7 +165,7 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
     
     # determine mesh0 base color (color applied to faces or vertices that are too far)
     if (args.mesh_color is None):
-        mesh_color(0,0,128,)
+        mesh_color = (0,0,128)
     else:
         mesh_color = tuple(255*_ for _ in mcolors.to_rgb(args.mesh_color))
     mesh_color += (args.mesh_alpha*255,) # alpha channel
@@ -241,7 +241,7 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
     (vertex_colors, face_colors) = (colors, None) if args.use_vertex_colors \
                                                   else (None, colors)
     display_mesh.visual.vertex_colors = vertex_colors
-    display_mesh.visual.face_colors   = face_colors
+    display_mesh.visual.face_colors = face_colors
     
     mesh0.visual = create_visual(mesh=mesh0, face_colors=mesh_color)
 

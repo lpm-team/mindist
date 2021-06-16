@@ -3,3 +3,7 @@ matplotlib
 bashplotlib
 texttable
 trimesh
+rtree
+shapely
+pyglet
+git+https://github.com/jtpils/vtkplotter.git@master
