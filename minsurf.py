@@ -255,7 +255,9 @@ def extract_close_faces(args, mesh0, mesh1, pts, dist, tid, node_ids, vprint):
             vtk_meshes = [trimesh2vtk(m) for m in trimesh_meshes]
             show(vtk_meshes, bg='white', axes=0)
     elif args.display_mode == 'all':
-        colors = np.asarray([trimesh.visual.random_color() for _ in range(mesh_pts.size)])
+        #colors = np.asarray([trimesh.visual.random_color() for _ in range(mesh_pts.size)])
+        rgba = tuple(int(255 * c) for c in mcolors.to_rgba(args.contact_color))
+        colors = np.tile(np.array([rgba], dtype=np.uint8), (mesh_pts.shape[0], 1))
         cloud  = trimesh.points.PointCloud(mesh_pts, colors)
         display = [cloud, mesh0, display_mesh]
         scene = trimesh.Scene(display)
@@ -311,7 +313,9 @@ if __name__ == '__main__':
     main_params.add_argument('-dm', '--display-mode', type=str, default='default',
             dest='display_mode', help=('Choose what has to be displayed between minimal (displays only surface bellow max distance), '
             'default (displays whole mesh including far faces) and all (displays both meshes and points).'))
-    
+    main_params.add_argument('--contact-color', type=str, default='orange',
+            dest='contact_color', help='Color for contact points in display mode \'all\'.')
+
     args = parser.parse_args()
 
     if (args.custom_colors is not None):
